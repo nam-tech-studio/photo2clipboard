@@ -247,9 +247,9 @@ enum RequestReadResult {
 
 final class PhotoHTTPServer {
   let port: UInt16
-  let publicHost: String
+  private(set) var publicHost: String
   let token: String
-  let captureURL: String
+  private(set) var captureURL: String
 
   var onStateChange: ((ServerState) -> Void)?
 
@@ -258,12 +258,27 @@ final class PhotoHTTPServer {
   private var version = 0
   private var state = "waiting"
   private var message = "写真を待っています"
+  private var listenerReady = false
+
+  /// Whether the underlying listener is up and accepting connections.
+  var isHealthy: Bool {
+    queue.sync { listenerReady }
+  }
 
   init(port: UInt16, publicHost: String, token: String = randomToken()) {
     self.port = port
     self.publicHost = publicHost
     self.token = token
     self.captureURL = "http://\(publicHost):\(port)/capture?token=\(token)"
+  }
+
+  /// Refresh the advertised LAN host (e.g. after switching Wi-Fi) without
+  /// tearing down the listener, which already accepts on all interfaces.
+  func updateHost(_ host: String) {
+    queue.sync {
+      publicHost = host
+      captureURL = "http://\(host):\(port)/capture?token=\(token)"
+    }
   }
 
   func start() throws {
@@ -275,9 +290,17 @@ final class PhotoHTTPServer {
     listener.newConnectionHandler = { [weak self] connection in
       self?.handle(connection)
     }
-    listener.stateUpdateHandler = { state in
-      if case let .failed(error) = state {
+    listener.stateUpdateHandler = { [weak self] state in
+      switch state {
+      case .ready:
+        self?.listenerReady = true
+      case .failed(let error):
         NSLog("Photo2Clipboard server failed: \(error)")
+        self?.listenerReady = false
+      case .cancelled:
+        self?.listenerReady = false
+      default:
+        break
       }
     }
     listener.start(queue: queue)
@@ -287,6 +310,7 @@ final class PhotoHTTPServer {
   func stop() {
     listener?.cancel()
     listener = nil
+    queue.sync { listenerReady = false }
   }
 
   private func currentState() -> ServerState {
@@ -998,6 +1022,14 @@ final class PhotoHTTPServer {
 final class QRWindowController: NSWindowController, NSWindowDelegate {
   private let statusDot = NSTextField(labelWithString: "●")
   private let statusLabel = NSTextField(labelWithString: "写真を待っています")
+  private let qrImageView: NSImageView = {
+    let view = NSImageView()
+    view.translatesAutoresizingMaskIntoConstraints = false
+    view.imageScaling = .scaleProportionallyUpOrDown
+    return view
+  }()
+  private let urlLabel = NSTextField(labelWithString: "")
+  private var captureURL = ""
 
   init(captureURL: String) {
     let window = NSWindow(
@@ -1012,7 +1044,8 @@ final class QRWindowController: NSWindowController, NSWindowDelegate {
 
     super.init(window: window)
     window.delegate = self
-    buildContent(captureURL: captureURL)
+    self.captureURL = captureURL
+    buildContent()
   }
 
   required init?(coder: NSCoder) {
@@ -1031,7 +1064,16 @@ final class QRWindowController: NSWindowController, NSWindowDelegate {
       : NSColor(red: 160 / 255, green: 46 / 255, blue: 36 / 255, alpha: 1)
   }
 
-  private func buildContent(captureURL: String) {
+  /// Refresh the displayed QR image and URL after the server's captureURL
+  /// changes (server restart or LAN address update).
+  func updateCaptureURL(_ url: String) {
+    guard !url.isEmpty, url != captureURL else { return }
+    captureURL = url
+    qrImageView.image = QRCode.image(for: url, side: 260)
+    urlLabel.stringValue = url
+  }
+
+  private func buildContent() {
     guard let contentView = window?.contentView else { return }
     contentView.wantsLayer = true
     contentView.layer?.backgroundColor = NSColor(red: 241 / 255, green: 244 / 255, blue: 237 / 255, alpha: 1).cgColor
@@ -1065,11 +1107,8 @@ final class QRWindowController: NSWindowController, NSWindowDelegate {
     qrBox.layer?.borderWidth = 1
     stack.addArrangedSubview(qrBox)
 
-    let imageView = NSImageView()
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    imageView.imageScaling = .scaleProportionallyUpOrDown
-    imageView.image = QRCode.image(for: captureURL, side: 260)
-    qrBox.addSubview(imageView)
+    qrImageView.image = QRCode.image(for: captureURL, side: 260)
+    qrBox.addSubview(qrImageView)
 
     let statusStack = NSStackView()
     statusStack.translatesAutoresizingMaskIntoConstraints = false
@@ -1083,7 +1122,12 @@ final class QRWindowController: NSWindowController, NSWindowDelegate {
     statusStack.addArrangedSubview(statusLabel)
     stack.addArrangedSubview(statusStack)
 
-    let urlLabel = label(captureURL, size: 11, weight: .regular, color: NSColor(red: 82 / 255, green: 96 / 255, blue: 79 / 255, alpha: 1), lines: 3)
+    urlLabel.stringValue = captureURL
+    urlLabel.translatesAutoresizingMaskIntoConstraints = false
+    urlLabel.alignment = .center
+    urlLabel.textColor = NSColor(red: 82 / 255, green: 96 / 255, blue: 79 / 255, alpha: 1)
+    urlLabel.maximumNumberOfLines = 3
+    urlLabel.lineBreakMode = .byWordWrapping
     urlLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
     urlLabel.wantsLayer = true
     urlLabel.layer?.backgroundColor = NSColor(red: 238 / 255, green: 242 / 255, blue: 234 / 255, alpha: 1).cgColor
@@ -1102,10 +1146,10 @@ final class QRWindowController: NSWindowController, NSWindowDelegate {
 
       qrBox.widthAnchor.constraint(equalToConstant: 310),
       qrBox.heightAnchor.constraint(equalToConstant: 310),
-      imageView.widthAnchor.constraint(equalToConstant: 260),
-      imageView.heightAnchor.constraint(equalToConstant: 260),
-      imageView.centerXAnchor.constraint(equalTo: qrBox.centerXAnchor),
-      imageView.centerYAnchor.constraint(equalTo: qrBox.centerYAnchor),
+      qrImageView.widthAnchor.constraint(equalToConstant: 260),
+      qrImageView.heightAnchor.constraint(equalToConstant: 260),
+      qrImageView.centerXAnchor.constraint(equalTo: qrBox.centerXAnchor),
+      qrImageView.centerYAnchor.constraint(equalTo: qrBox.centerYAnchor),
 
       urlLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
     ])
@@ -1227,10 +1271,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func showQRWindow() {
-    guard let window = qrWindowController().window else { return }
+    ensureServerHealthy()
+    let controller = qrWindowController()
+    controller.updateCaptureURL(server?.captureURL ?? "")
+    guard let window = controller.window else { return }
     position(window)
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+  }
+
+  /// Make sure the server is alive (and advertising the current LAN address)
+  /// before showing the QR. Restarts it if the listener died; refreshes the
+  /// host if the machine's IP changed (e.g. after sleep or a Wi-Fi switch).
+  private func ensureServerHealthy() {
+    let environment = ProcessInfo.processInfo.environment
+    let currentHost = environment["PHOTO2CLIPBOARD_HOST"] ?? findLanAddress()
+
+    if let server, server.isHealthy {
+      if server.publicHost != currentHost {
+        server.updateHost(currentHost)
+      }
+      return
+    }
+
+    server?.stop()
+    do {
+      try startServer()
+    } catch {
+      NSLog("Photo2Clipboard failed to restart server: \(error)")
+    }
   }
 
   private func qrWindowController() -> QRWindowController {

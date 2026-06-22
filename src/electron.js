@@ -59,7 +59,6 @@ function createQrWindow() {
   });
 
   qrWindow.removeMenu();
-  qrWindow.loadURL(`http://localhost:${photoServer.port}`);
   qrWindow.on("close", (event) => {
     if (!app.isQuitting) {
       event.preventDefault();
@@ -96,37 +95,59 @@ function positionQrWindow() {
   qrWindow.setPosition(x, y, false);
 }
 
-function showQrWindow() {
+async function ensureServer() {
+  if (photoServer?.server?.listening) {
+    return;
+  }
+
+  if (photoServer) {
+    try {
+      await photoServer.close();
+    } catch (error) {
+      console.error("Failed to close stale server:", error);
+    }
+    photoServer = undefined;
+  }
+
+  await startServer();
+}
+
+function loadQrContent() {
+  return qrWindow.loadURL(`http://localhost:${photoServer.port}`);
+}
+
+async function showQrWindow() {
+  try {
+    await ensureServer();
+  } catch (error) {
+    console.error("Failed to start server for QR window:", error);
+    return;
+  }
+
   if (!qrWindow) {
     createQrWindow();
   }
 
+  // Always reload so a stale error page (e.g. after the server stopped
+  // responding) is replaced instead of being shown again.
+  try {
+    await loadQrContent();
+  } catch (error) {
+    console.error("Failed to load QR window content:", error);
+  }
+
   positionQrWindow();
-
-  if (qrWindow.isVisible()) {
-    qrWindow.focus();
-    return;
-  }
-
-  if (qrWindow.webContents.isLoading()) {
-    qrWindow.once("ready-to-show", () => {
-      positionQrWindow();
-      qrWindow.show();
-      qrWindow.focus();
-    });
-  } else {
-    qrWindow.show();
-    qrWindow.focus();
-  }
+  qrWindow.show();
+  qrWindow.focus();
 }
 
-function toggleQrWindow() {
+async function toggleQrWindow() {
   if (qrWindow?.isVisible()) {
     qrWindow.hide();
     return;
   }
 
-  showQrWindow();
+  await showQrWindow();
 }
 
 function buildTrayMenu() {
