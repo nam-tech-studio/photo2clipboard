@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/icon.iconset/
+build/icon.icns
+build/dmg-background.png
+.DS_Store
+npm-debug.log*

@@ -1,0 +1,57 @@
+{
+  "name": "sp-photo2mac-clipboard",
+  "version": "0.1.0",
+  "description": "Send a photo from a phone camera to the macOS clipboard over the local network.",
+  "author": "NamTechStudio",
+  "license": "MIT",
+  "homepage": "https://github.com/nam-tech-studio/photo2clipboard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nam-tech-studio/photo2clipboard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nam-tech-studio/photo2clipboard/issues"
+  },
+  "type": "module",
+  "main": "src/electron.js",
+  "scripts": {
+    "app": "npm run app:native",
+    "app:electron": "electron .",
+    "app:native": "npm run build:native && open dist/mac-native/Photo2Clipboard.app",
+    "build:dmg": "npm run build:native",
+    "build:electron": "electron-builder --mac zip && node scripts/adhoc-sign-and-zip.js",
+    "build:native": "npm run make:icon && node scripts/build-native-mac.js",
+    "build:zip": "npm run build:native",
+    "build:zip:arm64": "electron-builder --mac zip --arm64",
+    "build:zip:x64": "electron-builder --mac zip --x64",
+    "make:icon": "node scripts/make-mac-icon.js",
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "build": {
+    "appId": "studio.namtech.photo2clipboard",
+    "productName": "Photo2Clipboard",
+    "icon": "build/icon.icns",
+    "mac": {
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "target": "zip"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ]
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^42.4.0",
+    "electron-builder": "^26.0.12"
+  }
+}
