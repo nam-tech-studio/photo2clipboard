@@ -8,7 +8,35 @@
 
 - macOS 13以降
 - 開発時のみNode.js 20以降
+- ネイティブ版をビルドする場合のみXcode Command Line Tools（`swiftc` / `codesign` / `hdiutil` を使用）
 - Macとスマホが接続された同じWi-Fi
+
+## セットアップ
+
+このリポジトリは Claude Code（CC）にセットアップさせる前提で書いています。CCに「READMEのセットアップ手順を実行して」と頼めば、以下をそのまま進められます。
+
+1. 前提コマンドの確認
+
+   ```bash
+   node -v          # v20 以上であること
+   xcode-select -p  # パスが出ればCLTあり。エラーなら次行を実行
+   xcode-select --install   # ネイティブ版をビルドする場合のみ。CLT未導入のとき
+   ```
+
+2. 依存パッケージのインストール
+
+   ```bash
+   npm install
+   ```
+
+3. 動作確認（どちらか一方でよい）
+
+   ```bash
+   npm test    # ユニットテスト
+   npm start   # CLI版を起動し、ターミナル/ブラウザにQRコードが出れば成功
+   ```
+
+`npm start` を Ctrl+C で止めれば確認完了です。常駐させて使うときは下の「メニューバーアプリとして起動」を見てください。
 
 ## メニューバーアプリとして起動
 
