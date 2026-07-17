@@ -1182,6 +1182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.accessory)
 
+    if terminateIfAlreadyRunning() {
+      return
+    }
+
     do {
       try startServer()
       createStatusItem()
@@ -1189,6 +1193,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       showStartupError(error)
       NSApp.terminate(nil)
     }
+  }
+
+  /// Called when the user launches the app while it is already running
+  /// (e.g. double-clicking the icon in Finder). Menu bar apps show nothing
+  /// on activation, so surface the QR window as visible feedback.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    showQRWindow()
+    return false
+  }
+
+  /// Guard against a second instance (e.g. a dev build left running from
+  /// another path). Two instances would fight over the clipboard flow and
+  /// clutter the menu bar with duplicate icons.
+  private func terminateIfAlreadyRunning() -> Bool {
+    guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+
+    let ownPID = ProcessInfo.processInfo.processIdentifier
+    let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+      .filter { $0.processIdentifier != ownPID }
+    guard !others.isEmpty else { return false }
+
+    NSLog("Photo2Clipboard is already running (pid \(others.map(\.processIdentifier))); exiting this instance")
+    NSApp.terminate(nil)
+    return true
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -1212,8 +1240,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func createStatusItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.image = trayIcon()
-    item.button?.imagePosition = .imageOnly
+    if let icon = trayIcon() {
+      item.button?.image = icon
+      item.button?.imagePosition = .imageOnly
+    } else {
+      // アイコンが読めなくても空白の（見えない）ステータス項目にはしない
+      item.button?.title = "P2C"
+    }
     item.button?.target = self
     item.button?.action = #selector(statusItemClicked)
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -1230,7 +1263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     image.size = NSSize(width: 18, height: 18)
-    image.isTemplate = false
+    // 白一色のアイコンなので template 描画に任せる（ライトモードでは黒、ダークモードでは白で描かれる）
+    image.isTemplate = true
     return image
   }
 
